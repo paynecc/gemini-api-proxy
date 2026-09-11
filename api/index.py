@@ -33,6 +33,9 @@ OPENAI_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-3-flash",
+    "gemini-2.5-flash-image",
+    "imagen-3.0-generate-002",
+    "imagen-4.0-generate-001",
 ]
 
 
@@ -250,6 +253,32 @@ def _stream_chat_completion(model, gemini_body):
 
 
 # ============================================================
+# OpenAI Compatible Image Generation Endpoint
+# ============================================================
+
+@app.route("/v1/images/generations", methods=["POST", "OPTIONS"])
+@app.route("/api/v1/images/generations", methods=["POST", "OPTIONS"])
+def openai_image_generations():
+    if request.method == "OPTIONS":
+        return _cors_headers(Response(status=204))
+
+    try:
+        body = request.get_json(force=True)
+    except Exception:
+        return _cors_headers(jsonify({"error": {"message": "Invalid JSON", "type": "invalid_request_error"}})), 400
+
+    # Forward to Google's official OpenAI-compatible image endpoint
+    url = f"{GEMINI_BASE_URL}/v1beta/openai/images/generations"
+    try:
+        resp = requests.post(url, json=body, headers=_gemini_headers(), timeout=UPSTREAM_TIMEOUT)
+        return _cors_headers(Response(resp.content, status=resp.status_code, mimetype="application/json"))
+    except requests.exceptions.Timeout:
+        return _cors_headers(jsonify({"error": {"message": "Upstream timeout", "type": "timeout"}})), 504
+    except Exception as e:
+        return _cors_headers(jsonify({"error": {"message": str(e), "type": "server_error"}})), 500
+
+
+# ============================================================
 # Raw Gemini API Proxy (catch-all)
 # ============================================================
 
@@ -265,7 +294,7 @@ def proxy(full_path=""):
             "service": "gemini-api-proxy",
             "api_key_configured": bool(GEMINI_API_KEY),
             "openai_compatible": True,
-            "endpoints": ["/v1/chat/completions", "/v1/models", "/api/v1beta/*"],
+            "endpoints": ["/v1/chat/completions", "/v1/models", "/v1/images/generations", "/api/v1beta/*"],
         }))
 
     # Remove /api prefix
